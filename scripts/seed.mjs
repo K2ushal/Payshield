@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { syntheticPayments } from '../lib/synthetic.mjs';
 import { encryptSecret, passwordHash } from '../lib/crypto.mjs';
 
 if (process.env.DEMO_SEED !== 'true') throw new Error('Set DEMO_SEED=true for an isolated sandbox');
@@ -23,19 +24,14 @@ try {
     );
     ids[name] = result.rows[0].id;
   }
-  const references = ['Studio subscription','Design services','March invoice','Workshop access','Digital storefront','Brand consultancy','Annual membership','Creative assets'];
-  for (let index = 0; index < 70; index++) {
-    const id = 'e0000000-0000-4000-8000-' + String(index).padStart(12, '0');
-    const risk = index % 9 === 0 ? 80 : index % 5 === 0 ? 35 : 5;
-    const status = risk > 60 ? 'declined' : index % 11 === 0 ? 'refunded' : 'approved';
-    const amount = risk === 80 ? 250000 + index * 1100 : 2400 + (index * 7193) % 91000;
-    const date = new Date(Date.now() - index * 9800000);
-    const merchant = index % 4 === 0 ? ids.other : ids.merchant;
+  for (const payment of syntheticPayments()) {
+    const alternate = payment.merchant === 'Juniper Market';
+    const merchant = alternate ? ids.other : ids.merchant;
     await db.query(
       'INSERT INTO payments(id,customer_id,merchant_id,amount,reference,status,risk,reasons,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING',
-      [id, index % 4 === 0 ? ids.second : ids.customer, merchant, amount, references[index % references.length], status, risk, risk === 80 ? ['High amount', 'Elevated account velocity'] : risk === 35 ? ['Elevated amount'] : [], date]
+      [payment.id, alternate ? ids.second : ids.customer, merchant, payment.amount, payment.reference, payment.status, payment.risk, payment.reasons, payment.created_at]
     );
-    if (status === 'refunded') await db.query('INSERT INTO refunds(payment_id,actor_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [id, merchant]);
+    if (payment.status === 'refunded') await db.query('INSERT INTO refunds(payment_id,actor_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [payment.id, merchant]);
   }
   await db.query('COMMIT');
   console.log('Synthetic accounts and 70 transaction fixtures are available.');
