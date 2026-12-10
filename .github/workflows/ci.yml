@@ -1,0 +1,64 @@
+name: Verify and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Configure isolated test environment
+        run: |
+          cp .env.example .env
+          printf 'MFA_KEY=%s\nWEBHOOK_SECRET=%s\nDEMO_SEED=true\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
+          docker compose up -d --wait db redis
+          npm run db:migrate
+          npm run db:seed
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+        env:
+          TEST_PRODUCTION: 'true'
+      - name: Smoke-test the Compose application image
+        run: |
+          docker compose --profile app build app
+          docker compose --profile app run --rm app npm run db:migrate
+          docker compose --profile app up -d app
+          curl --fail --retry 15 --retry-all-errors --retry-delay 1 http://localhost:3000/api/health
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: test-results/
+          if-no-files-found: ignore
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish tagged image to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$image" .
+          docker push "$image"

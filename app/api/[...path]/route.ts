@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, rateLimit, transaction } from '../../../lib/storage';
+import { checkRedis, db, rateLimit, transaction } from '../../../lib/storage';
 import { decryptSecret, equal, hash, passwordHash, totp } from '../../../lib/crypto.mjs';
 import { type Actor, Failure, idempotent, scoreRisk } from '../../../lib/payments';
 
@@ -163,8 +163,7 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
   const route = path.join('/');
   try {
     if (request.method === 'GET' && route === 'health') {
-      await db.query('SELECT 1');
-      if (!await rateLimit('health', 120, 60)) return reply({ error: 'Too many health requests' }, 429);
+      await Promise.all([db.query('SELECT 1'), checkRedis()]);
       return reply({ status: 'ok' });
     }
     if (request.method === 'POST' && route === 'webhooks/provider') return await webhook(request);

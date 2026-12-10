@@ -6,12 +6,20 @@ const redis = createClient({ url: process.env.REDIS_URL, socket: { connectTimeou
 redis.on('error', () => console.error('Redis connection error'));
 let connection: Promise<unknown> | undefined;
 
-export async function rateLimit(key: string, max: number, seconds: number) {
+async function readyRedis() {
   if (!redis.isReady) {
     connection ??= redis.connect().finally(() => { connection = undefined; });
     await connection;
   }
-  const count = await redis.eval(
+  return redis;
+}
+
+export async function checkRedis() {
+  await (await readyRedis()).ping();
+}
+
+export async function rateLimit(key: string, max: number, seconds: number) {
+  const count = await (await readyRedis()).eval(
     "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",
     { keys: ['payshield:' + key], arguments: [String(seconds)] }
   );

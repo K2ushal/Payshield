@@ -9,7 +9,9 @@ test('session requires MFA, rejects reused factors and revokes on logout', async
     const account = await fixtures.account('customer');
     expect((await request.get('/api/overview')).status()).toBe(401);
     const valid = totp(account.secret);
-    const wrong = valid === '000000' ? '111111' : '000000';
+    const step = Math.floor(Date.now() / 30000);
+    const nearby = [-2, -1, 0, 1, 2].map(offset => totp(account.secret, step + offset));
+    const wrong = ['000000', '111111', '222222', '333333', '444444', '555555'].find(code => !nearby.includes(code));
     expect((await login(request, account, wrong)).status()).toBe(401);
     const accepted = await login(request, account, valid);
     expect(accepted.status()).toBe(200);

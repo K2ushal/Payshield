@@ -13,7 +13,9 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/db.mjs",
     "db:seed": "node --env-file-if-exists=.env scripts/seed.mjs",
     "test": "playwright test",
-    "test:security": "playwright test tests/security.spec.ts"
+    "test:security": "playwright test tests/security.spec.ts",
+    "account:create": "node --env-file-if-exists=.env scripts/provision.mjs",
+    "demo:code": "node scripts/demo-code.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.89.0",
