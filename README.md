@@ -69,6 +69,20 @@ All routes are under `/api`. Browser mutations require an exact `Origin` match w
 
 A new payment or refund returns 201. Matching retries return 200 with the original response payload and `replayed: true`. A key reused with different input returns 409. Keys are 8–128 ASCII letters, digits, hyphens or underscores, scoped by actor and operation. A declined payment is a successful simulation with status `declined`.
 
+### Check that a payment retry creates only one record
+
+Use a signed-in customer in the local sandbox. Choose a merchant from `GET /api/overview` and a fresh `Idempotency-Key` such as `demo-retry-001`. Keep the same customer, merchant, reference and key for all three requests to `POST /api/payments`.
+
+| Request | Amount in cents | Expected response |
+| --- | ---: | --- |
+| Initial submission | 1250 | `201` with a new simulated payment |
+| Retry after a lost response | 1250 | `200` with the original result and `replayed: true` |
+| Accidental edit during retry | 1300 | `409` because the input changed |
+
+Check the customer's payment history for a single new record with that reference. A declined simulation still counts as a record. If the first request returns a replay or conflict, choose an unused key and repeat the exercise.
+
+### Webhook receipts
+
 Webhook JSON is `{id,paymentId,type:"payment.observed"}` with UUIDs. Send the Unix epoch seconds in `X-PayShield-Timestamp` and lowercase hex HMAC-SHA256 of `timestamp + "." + exact UTF-8 body bytes` in `X-PayShield-Signature`. The configured webhook secret is used as text. The receiver accepts timestamps within 300 seconds and persists event IDs in PostgreSQL. A receipt records observation across retries and does not affect payment state. Duplicate or unknown-payment events return 409.
 
 ## Test and release
